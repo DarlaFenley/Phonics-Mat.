@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Phonics Mat</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2b7cff">
+<link rel="icon" href="icon.png" type="image/png">
+<style>
+:root{
+  --tile-size:55px;
+  --gap:8px;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial; margin:0; background:#f7f7fb; display:flex; flex-direction:column; height:100vh;}
+header{padding:10px 14px; background:#2c3e50; color:white;}
+.controls{display:flex;gap:8px;}
+#mat-area{flex:1;padding:12px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;}
+.tiles{display:flex;flex-wrap:wrap;gap:var(--gap);justify-content:center;}
+.tile{width:var(--tile-size);height:var(--tile-size);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:white;border-radius:8px;user-select:none;touch-action:none;box-shadow:0 6px 10px rgba(30,30,60,0.08);position:relative;cursor:pointer;}
+.consonant{background:#2b7cff;}
+.vowel{background:#ff5252;}
+.digraph{background:#9be7a6;} /* light green */
+.rcontrolled{background:#cbb7ff;} /* light purple */
+.vteam{background:#ffc0df;} /* light pink */
+#lined-area{flex:1;border:2px dashed #aaa;border-radius:10px;padding:12px;background:repeating-linear-gradient(to bottom,#fff,#fff 30px,#e8eef7 31px);position:relative;min-height:200px;overflow:hidden;}
+footer{padding:10px 14px;font-size:13px;color:#444;background:#fff;}
+.legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;}
+.legend .box{width:18px;height:18px;border-radius:4px;display:inline-block;margin-right:6px;}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div>
+      <strong>Phonics Mat</strong><br /><span style="font-size:13px;">Teacher-style voice phonemes. Tap to add, slide to place.</span>
+    </div>
+    <div class="controls">
+      <button id="resetBtn">Reset</button>
+    </div>
+  </div>
+  <div style="margin-top:8px;" class="legend">
+    <span class="box" style="background:#2b7cff"></span>Consonant
+    <span class="box" style="background:#ff5252;margin-left:8px;"></span>Vowel
+    <span class="box" style="background:#9be7a6;margin-left:8px;"></span>Digraph
+    <span class="box" style="background:#cbb7ff;margin-left:8px;"></span>R-controlled
+    <span class="box" style="background:#ffc0df;margin-left:8px;"></span>Vowel team / diphthong
+  </div>
+</header>
+
+<div id="mat-area">
+  <div class="tiles" id="tiles" aria-label="Tiles"></div>
+  <h3 style="margin:0;font-size:15px;">Lined Area</h3>
+  <div id="lined-area" aria-label="Blending area"></div>
+</div>
+
+<footer>
+  Vowels red, consonants blue. Tiles snap to lines and play recorded phoneme audio from <code>/sounds/</code> (replace placeholders with real recordings).
+</footer>
+
+<script>
+// Tile definitions
+const tileDefs = [
+  // consonants (single letters)
+  {id:'B', type:'consonant'}, {id:'C', type:'consonant'}, {id:'D', type:'consonant'},
+  {id:'F', type:'consonant'}, {id:'G', type:'consonant'}, {id:'H', type:'consonant'},
+  {id:'J', type:'consonant'}, {id:'K', type:'consonant'}, {id:'L', type:'consonant'},
+  {id:'M', type:'consonant'}, {id:'N', type:'consonant'}, {id:'P', type:'consonant'},
+  {id:'Q', type:'consonant'}, {id:'R', type:'consonant'}, {id:'S', type:'consonant'},
+  {id:'T', type:'consonant'}, {id:'V', type:'consonant'}, {id:'W', type:'consonant'},
+  {id:'X', type:'consonant'}, {id:'Y', type:'consonant'}, {id:'Z', type:'consonant'},
+
+  // vowels (short)
+  {id:'A', type:'vowel'}, {id:'E', type:'vowel'}, {id:'I', type:'vowel'}, {id:'O', type:'vowel'}, {id:'U', type:'vowel'},
+
+  // long vowels (tiles showing macron)
+  {id:'Ā', file:'long_a', type:'vowel'}, {id:'Ē', file:'long_e', type:'vowel'}, {id:'Ī', file:'long_i', type:'vowel'}, {id:'Ō', file:'long_o', type:'vowel'}, {id:'Ū', file:'long_u', type:'vowel'},
+
+  // digraphs (light green)
+  {id:'CH', file:'ch', type:'digraph'}, {id:'SH', file:'sh', type:'digraph'}, {id:'TH', file:'th', type:'digraph'}, {id:'NG', file:'ng', type:'digraph'},
+
+  // r-controlled (light purple)
+  {id:'AR', file:'ar', type:'rcontrolled'}, {id:'ER', file:'er', type:'rcontrolled'}, {id:'IR', file:'ir', type:'rcontrolled'}, {id:'OR', file:'or', type:'rcontrolled'}, {id:'UR', file:'ur', type:'rcontrolled'},
+
+  // vowel teams / diphthongs (light pink)
+  {id:'AI', file:'ai', type:'vteam'}, {id:'AY', file:'ay', type:'vteam'}, {id:'EE', file:'ee', type:'vteam'}, {id:'EA', file:'ea', type:'vteam'},
+  {id:'OA', file:'oa', type:'vteam'}, {id:'OO', file:'oo', type:'vteam'}, {id:'IGH', file:'igh', type:'vteam'}, {id:'OI', file:'oi', type:'vteam'},
+  {id:'OY', file:'oy', type:'vteam'}, {id:'OW', file:'ow', type:'vteam'}, {id:'OU', file:'ou', type:'vteam'}
+];
+
+const tilesEl = document.getElementById('tiles');
+const linedArea = document.getElementById('lined-area');
+
+// mapping tile id to filename (default lowercase of id unless file provided)
+const phonemeFiles = {};
+tileDefs.forEach(t => {
+  const fname = t.file ? t.file : t.id.toLowerCase().replace(/[^a-zāēīōū]/gi,''); // removes diacritics where needed
+  phonemeFiles[t.id] = fname;
+});
+
+// Preload audio objects
+const audioCache = {};
+for (const key in phonemeFiles) {
+  const fname = phonemeFiles[key];
+  const path = 'sounds/' + fname + '.wav';
+  audioCache[fname] = new Audio(path);
+}
+
+// play audio or fallback to speechSynthesis (should rarely be used if real recordings are in place)
+function playForTile(id){
+  const fname = phonemeFiles[id] || id.toLowerCase();
+  const audio = audioCache[fname];
+  if (audio && audio.src) {
+    audio.currentTime = 0;
+    audio.play().catch(()=>{
+      fallbackSpeak(id);
+    });
+  } else {
+    fallbackSpeak(id);
+  }
+}
+
+function fallbackSpeak(id){
+  // simple fallback: read a short approximation (used only if audio not present)
+  const map = { 'Ā':'long a', 'Ē':'long e','Ī':'long i','Ō':'long o','Ū':'long u' };
+  const text = map[id] || id.toLowerCase();
+  if ('speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.rate = 0.95;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  }
+}
+
+// populate tiles
+function makeTile(t){
+  const el = document.createElement('div');
+  el.className = 'tile ' + (t.type || '');
+  el.textContent = t.id;
+  el.dataset.tileId = t.id;
+  el.addEventListener('click', ()=>{
+    const clone = makeTileClone(t);
+    linedArea.appendChild(clone);
+  });
+  return el;
+}
+
+function makeTileClone(t){
+  const el = document.createElement('div');
+  el.className = 'tile ' + (t.type || '');
+  el.textContent = t.id;
+  el.dataset.tileId = t.id;
+  el.style.position = 'absolute';
+  placeTileInRow(el);
+  makeMovable(el);
+  // play phoneme on placement
+  playForTile(t.id);
+  return el;
+}
+
+function populate(){
+  tilesEl.innerHTML = '';
+  tileDefs.forEach(t => tilesEl.appendChild(makeTile(t)));
+}
+populate();
+
+let placedCount = 0;
+let size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile-size'));
+let spacing = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap'));
+
+function placeTileInRow(el){
+  const areaWidth = Math.max(200, linedArea.clientWidth - 2*spacing);
+  const maxPerRow = Math.max(1, Math.floor(areaWidth / (size + spacing)));
+  const row = Math.floor(placedCount / maxPerRow);
+  const col = placedCount % maxPerRow;
+  const x = col * (size + spacing);
+  const y = row * (size + spacing) + 14;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  placedCount++;
+}
+
+window.addEventListener('resize', ()=>{
+  size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile-size'));
+  spacing = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap'));
+});
+
+function makeMovable(el){
+  let drag = {active:false, startX:0, startY:0, offsetX:0, offsetY:0};
+  function start(e){
+    e.preventDefault();
+    drag.active = true;
+    drag.startX = (e.touches ? e.touches[0].clientX : (e.clientX || e.pageX));
+    drag.startY = (e.touches ? e.touches[0].clientY : (e.clientY || e.pageY));
+    drag.offsetX = parseFloat(el.style.left||0);
+    drag.offsetY = parseFloat(el.style.top||0);
+    el.style.zIndex = 999;
+  }
+  function move(e){
+    if(!drag.active) return;
+    const clientX = (e.touches ? e.touches[0].clientX : (e.clientX || e.pageX));
+    const clientY = (e.touches ? e.touches[0].clientY : (e.clientY || e.pageY));
+    const dx = clientX - drag.startX;
+    const dy = clientY - drag.startY;
+    el.style.left = (drag.offsetX + dx) + 'px';
+    el.style.top = (drag.offsetY + dy) + 'px';
+  }
+  function end(){
+    if(drag.active){
+      const currentX = parseFloat(el.style.left||0);
+      const currentY = parseFloat(el.style.top||0);
+      const col = Math.round(currentX / (size + spacing));
+      const row = Math.round((currentY - 14) / (size + spacing));
+      const snappedX = Math.max(0, col * (size + spacing));
+      const snappedY = Math.max(14, row * (size + spacing) + 14);
+      el.style.left = snappedX + 'px';
+      el.style.top = snappedY + 'px';
+      // play sound on drop
+      const id = el.dataset.tileId;
+      playForTile(id);
+    }
+    drag.active = false;
+    el.style.zIndex = '';
+  }
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('touchstart', start, {passive:false});
+  el.addEventListener('touchmove', move, {passive:false});
+  el.addEventListener('touchend', end);
+  el.addEventListener('mousedown', start);
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', end);
+}
+
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  linedArea.innerHTML = '';
+  placedCount = 0;
+});
+
+// Register service worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
